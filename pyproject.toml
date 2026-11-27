@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdf-compressor"
+version = "1.0.0"
+description = "Compress PDF files: smaller size, same or near-same quality."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "pikepdf>=8.0",
+    "img2pdf>=0.5.0",
+    "pdf2image>=1.17.0",
+    "Pillow>=10.0",
+]
+
+[project.scripts]
+pdf-compressor = "pdf_compressor.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pdf_compressor*"]
