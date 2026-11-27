@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Compressor</title>
+<style>
+:root{--bg:#eef2f3;--card:#fff;--ink:#14272b;--mute:#5b6e72;--line:#d3dde0;--brand:#0b6e6e;--brand2:#084f4f;--ok:#17703a;--warn:#9a5b00;--err:#b3261e;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1a1c;--card:#16272a;--ink:#e6f0f1;--mute:#98adb1;--line:#2a4246;--brand:#2fb3b3;--brand2:#5fd0d0;--ok:#5ad188;--warn:#f0b24d;--err:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
+.wrap{max-width:640px;margin:0 auto}
+h1{font-size:1.6rem;margin:8px 0 4px}
+.sub{color:var(--mute);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.drop{border:2px dashed var(--brand);border-radius:10px;padding:28px 12px;text-align:center;cursor:pointer}
+.drop.over{background:rgba(11,110,110,.1)}
+.drop b{display:block;font-size:1.05rem}
+.drop span{color:var(--mute);font-size:.9rem}
+.file{margin-top:12px;font-size:.95rem;word-break:break-all}
+label.opt{display:block;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+label.opt input{margin-right:8px}
+label.opt small{display:block;color:var(--mute);margin-left:24px}
+label.opt:has(input:checked){border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
+select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:1rem}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:12px 16px;cursor:pointer;width:100%;background:var(--brand);color:#fff}
+button:hover{background:var(--brand2)}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.alt{background:transparent;color:var(--brand);border:1px solid var(--brand);margin-top:8px}
+button:focus-visible,select:focus-visible,.drop:focus-visible,input:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:10px 0 4px}
+.bar i{display:block;height:100%;width:0;background:var(--brand);transition:width .2s}
+.msg{margin:8px 0 0;font-size:.95rem}
+.err{color:var(--err)}.warn{color:var(--warn)}.ok{color:var(--ok)}
+.res{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;margin-bottom:12px}
+.res div{border:1px solid var(--line);border-radius:8px;padding:8px 4px}
+.res b{display:block;font-size:1.15rem}
+.res span{font-size:.8rem;color:var(--mute)}
+.hide{display:none}
+.note{color:var(--mute);font-size:.88rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>PDF Compressor</h1>
+  <p class="sub">Make PDF files smaller. Your file stays on your device and is never uploaded.</p>
+
+  <div class="card">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose a PDF file">
+      <b>Tap to choose a PDF</b>
+      <span>or drop a file here</span>
+    </div>
+    <input type="file" id="file" accept="application/pdf,.pdf" class="hide">
+    <div class="file" id="fileInfo"></div>
+  </div>
+
+  <div class="card">
+    <label class="opt"><input type="radio" name="mode" value="light" checked>Keep text (light)
+      <small>Text stays selectable and searchable. Saves a little; often nothing on PDFs that are already optimised.</small></label>
+    <label class="opt"><input type="radio" name="mode" value="strong">Smaller file (strong)
+      <small>Turns each page into an image. Much smaller, but text can no longer be selected or searched.</small></label>
+    <div id="qWrap" class="hide" style="margin-top:10px">
+      <label for="quality" style="display:block;margin-bottom:4px">Quality</label>
+      <select id="quality">
+        <option value="low">Smallest size (lower quality)</option>
+        <option value="med" selected>Balanced (recommended)</option>
+        <option value="high">Best quality (larger file)</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card">
+    <button id="go" disabled>Compress PDF</button>
+    <div id="progWrap" class="hide"><div class="bar"><i id="prog"></i></div><div class="note" id="progTxt"></div></div>
+    <p class="msg" id="msg" role="status"></p>
+  </div>
+
+  <div class="card hide" id="result">
+    <div class="res">
+      <div><b id="rOld">-</b><span>Before</span></div>
+      <div><b id="rNew">-</b><span>After</span></div>
+      <div><b id="rPct">-</b><span>Saved</span></div>
+    </div>
+    <button id="dl">Download compressed PDF</button>
+    <button class="alt" id="again">Compress another file</button>
+  </div>
+
+  <p class="note">Tip: scanned or photo-heavy PDFs shrink the most. Password-protected PDFs must be unlocked first.</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var drop = $("drop"), fileIn = $("file"), go = $("go"), msg = $("msg");
+  var picked = null, outBlob = null, busy = false;
+
+  var LEVELS = { low: { dpi: 72, q: 0.5 }, med: { dpi: 110, q: 0.65 }, high: { dpi: 150, q: 0.8 } };
+  var MAX_SIDE = 3000; // pixel limit per page side, protects phone memory
+
+  if (!window.pdfjsLib || !window.PDFLib) {
+    say("Could not load the PDF libraries. Check your internet connection and reload the page.", "err");
+    return;
+  }
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+  function say(t, cls) { msg.textContent = t || ""; msg.className = "msg " + (cls || ""); }
+  function size(n) { return n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(2) + " MB"; }
+  function mode() { return document.querySelector('input[name="mode"]:checked').value; }
+  function progress(p, t) { $("progWrap").classList.remove("hide"); $("prog").style.width = Math.round(p * 100) + "%"; $("progTxt").textContent = t || ""; }
+  function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+
+  function setFile(f) {
+    if (!f) return;
+    if (!/\.pdf$/i.test(f.name) && f.type !== "application/pdf") { say("Please choose a PDF file.", "err"); return; }
+    picked = f; outBlob = null;
+    $("fileInfo").textContent = f.name + " (" + size(f.size) + ")";
+    $("result").classList.add("hide");
+    $("progWrap").classList.add("hide");
+    go.disabled = false; say("");
+  }
+
+  drop.addEventListener("click", function () { fileIn.click(); });
+  drop.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileIn.click(); } });
+  fileIn.addEventListener("change", function () { setFile(fileIn.files[0]); });
+  ["dragenter", "dragover"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
+  drop.addEventListener("drop", function (e) { setFile(e.dataTransfer.files[0]); });
+
+  document.querySelectorAll('input[name="mode"]').forEach(function (r) {
+    r.addEventListener("change", function () { $("qWrap").classList.toggle("hide", mode() !== "strong"); });
+  });
+
+  async function light(bytes) {
+    progress(0.3, "Optimising file structure...");
+    var doc = await PDFLib.PDFDocument.load(bytes, { updateMetadata: false });
+    var out = await doc.save({ useObjectStreams: true });
+    progress(1, "Done");
+    return new Blob([out], { type: "application/pdf" });
+  }
+
+  async function strong(bytes, lv) {
+    var src = await pdfjsLib.getDocument({ data: bytes }).promise;
+    var out = await PDFLib.PDFDocument.create();
+    var canvas = document.createElement("canvas");
+    var ctx = canvas.getContext("2d", { alpha: false });
+    for (var i = 1; i <= src.numPages; i++) {
+      progress((i - 1) / src.numPages, "Page " + i + " of " + src.numPages);
+      var page = await src.getPage(i);
+      var base = page.getViewport({ scale: 1 });
+      var scale = lv.dpi / 72;
+      scale = Math.min(scale, MAX_SIDE / Math.max(base.width, base.height));
+      var vp = page.getViewport({ scale: scale });
+      canvas.width = Math.floor(vp.width);
+      canvas.height = Math.floor(vp.height);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      var blob = await new Promise(function (res) { canvas.toBlob(res, "image/jpeg", lv.q); });
+      if (!blob) throw new Error("Could not create the page image. The file may be too large for this device.");
+      var img = await out.embedJpg(await blob.arrayBuffer());
+      var p = out.addPage([base.width, base.height]);
+      p.drawImage(img, { x: 0, y: 0, width: base.width, height: base.height });
+      page.cleanup();
+      await tick();
+    }
+    canvas.width = canvas.height = 0;
+    progress(0.98, "Saving...");
+    var data = await out.save({ useObjectStreams: true });
+    progress(1, "Done");
+    return new Blob([data], { type: "application/pdf" });
+  }
+
+  go.addEventListener("click", async function () {
+    if (!picked || busy) return;
+    busy = true; go.disabled = true; $("result").classList.add("hide"); say("Working... keep this page open.");
+    try {
+      var bytes = new Uint8Array(await picked.arrayBuffer());
+      var blob = mode() === "light" ? await light(bytes) : await strong(bytes, LEVELS[$("quality").value]);
+      var older = picked.size, note = "", cls = "ok";
+      if (blob.size >= older) {
+        blob = picked; note = "This file is already well optimised. The original is kept because the result was not smaller."; cls = "warn";
+      } else { note = "Finished."; }
+      outBlob = blob;
+      var pct = Math.max(0, (1 - blob.size / older) * 100);
+      $("rOld").textContent = size(older); $("rNew").textContent = size(blob.size); $("rPct").textContent = pct.toFixed(0) + "%";
+      $("result").classList.remove("hide");
+      if (blob === picked && mode() === "light") note += " Try \"Smaller file (strong)\" for a bigger reduction.";
+      say(note, cls);
+    } catch (e) {
+      var m = (e && e.name === "PasswordException") ? "This PDF is password-protected. Remove the password first, then try again."
+        : (e && e.message && /encrypted/i.test(e.message)) ? "This PDF is encrypted. Remove the protection first, then try again."
+        : "Compression failed: " + (e && e.message ? e.message : "unknown error") + ". For very large files, try the Smallest size setting.";
+      say(m, "err");
+      $("progWrap").classList.add("hide");
+    }
+    busy = false; go.disabled = false;
+  });
+
+  $("dl").addEventListener("click", function () {
+    if (!outBlob) return;
+    var url = URL.createObjectURL(outBlob), a = document.createElement("a");
+    a.href = url; a.download = picked.name.replace(/\.pdf$/i, "") + "-compressed.pdf";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  });
+
+  $("again").addEventListener("click", function () {
+    picked = null; outBlob = null; fileIn.value = "";
+    $("fileInfo").textContent = ""; $("result").classList.add("hide"); $("progWrap").classList.add("hide");
+    go.disabled = true; say("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+})();
+</script>
+</body>
+</html>
